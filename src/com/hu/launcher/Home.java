@@ -57,6 +57,10 @@ public class Home extends Activity implements MediaListener.Listener, Apps.Liste
     private View allAppsBtn;
     private FrameLayout drawer;
     private TextView drawerCount, homeKm, drawerKm;
+    private LinearLayout clockCol;
+    private View clockSide;      // left half of a wide landscape screen, else null
+    private FitClock clockTime;
+    private TextClock clockAmPm;
     private AppPager pager;
     private Dialog dialog;
     private SharedPreferences prefs;
@@ -388,7 +392,7 @@ public class Home extends Activity implements MediaListener.Listener, Apps.Liste
 
     // ---- Custom background photo ----------------------------------------------------------------
 
-    static final int REQ_PICK_BG = 7001;
+    static final int REQ_PICK_BG = 7001, REQ_PICK_HALF = 7002;
 
     private File bgFile() { return new File(getFilesDir(), "background.jpg"); }
 
@@ -411,6 +415,7 @@ public class Home extends Activity implements MediaListener.Listener, Apps.Liste
             scrim.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
                     new int[]{0x99000000, 0xD9000000}));
         }
+        applySplit();
     }
 
     /** Decodes a file downsampled to about the screen size, to fill it sharply without wasting memory. */
@@ -450,21 +455,66 @@ public class Home extends Activity implements MediaListener.Listener, Apps.Liste
     }
 
     /** Opens the system image picker, or the app's own Files screen if the unit has none. */
-    private void pickBackground() {
+    private void pickBackground() { pickImage(REQ_PICK_BG); }
+
+    private void pickImage(int req) {
         Intent pick = new Intent(Intent.ACTION_GET_CONTENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE);
         if (pick.resolveActivity(getPackageManager()) != null) {
-            startActivityForResult(Intent.createChooser(pick, "Pick a background"), REQ_PICK_BG);
+            startActivityForResult(Intent.createChooser(pick, "Pick a photo"), req);
         } else {
-            startActivityForResult(new Intent(this, Files.class).putExtra("pick", true), REQ_PICK_BG);
+            startActivityForResult(new Intent(this, Files.class).putExtra("pick", true), req);
         }
     }
 
     @Override protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
-        if (req != REQ_PICK_BG || res != RESULT_OK || data == null) return;
+        if ((req != REQ_PICK_BG && req != REQ_PICK_HALF) || res != RESULT_OK || data == null) return;
         String path = data.getStringExtra("path");            // from the app's own Files screen
-        if (path != null) applyBackground(Uri.fromFile(new File(path)));
-        else if (data.getData() != null) applyBackground(data.getData());   // from the system picker
+        Uri src = path != null ? Uri.fromFile(new File(path)) : data.getData(); // else the system picker
+        if (src == null) return;
+        if (req == REQ_PICK_HALF) loadHalf(src);
+        else applyBackground(src);
+    }
+
+    // ---- Half-black photo (Tools): any photo on the left half, plain black behind the music card --
+
+    private void loadHalf(Uri src) {
+        Toast.makeText(this, "Opening photo\u2026", Toast.LENGTH_SHORT).show();
+        Apps.BG.execute(() -> {
+            File tmp = new File(getCacheDir(), "half_src");
+            Bitmap b = null;
+            int rot = 0;
+            try (InputStream in = getContentResolver().openInputStream(src);
+                 FileOutputStream out = new FileOutputStream(tmp)) {
+                byte[] buf = new byte[65536];
+                int n;
+                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                out.flush();
+                rot = HalfEditor.rotation(tmp);
+                b = HalfEditor.load(tmp);
+            } catch (Exception ignored) { }
+            tmp.delete();
+            final Bitmap photo = b;
+            final int turn = rot;
+            handler.post(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (photo == null) Toast.makeText(this, "Couldn't open that photo", Toast.LENGTH_SHORT).show();
+                else dialog = HalfEditor.show(this, photo, turn, this::saveHalf);
+            });
+        });
+    }
+
+    private void saveHalf(HalfEditor.PhotoView view) {
+        // The backdrop's real size: some units report a smaller screen (720 px high, but "670").
+        final int sw = backdrop.getWidth(), sh = backdrop.getHeight();
+        Apps.BG.execute(() -> {
+            boolean ok = view.write(bgFile(), sw, sh);
+            handler.post(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                if (ok) { refreshBackground(); hideDrawer(true); }
+                Toast.makeText(this, ok ? "Background set" : "Couldn't save that photo", Toast.LENGTH_SHORT).show();
+            });
+        });
     }
 
     @Override public void onAppsChanged() {
@@ -523,10 +573,13 @@ public class Home extends Activity implements MediaListener.Listener, Apps.Liste
             ml.topMargin = Ui.dp(16);
             top.addView(music.root, ml);
         } else {
-            top.addView(buildClockColumn(), new LinearLayout.LayoutParams(0, -1, 0.44f));
+            View side = buildClockColumn();
+            top.addView(side, new LinearLayout.LayoutParams(0, -1, 0.44f));
             LinearLayout.LayoutParams ml = new LinearLayout.LayoutParams(0, -1, 0.56f);
             ml.leftMargin = Ui.dp(24);
             top.addView(music.root, ml);
+            // Only on wide screens, where the card keeps full-size buttons at either width.
+            if (wDp >= 1200) { clockSide = side; applySplit(); }
         }
         page.addView(top, new LinearLayout.LayoutParams(-1, 0, 1));
 
@@ -555,6 +608,21 @@ public class Home extends Activity implements MediaListener.Listener, Apps.Liste
         return root;
     }
 
+    /**
+     * With a custom photo the screen splits exactly in the middle, so a half-screen photo is not
+     * covered by the music card and the clock can reach the photo's edge. Otherwise 44/56.
+     */
+    private void applySplit() {
+        if (clockSide == null) return;
+        float left = hasCustomBg ? 0.5f : 0.44f;
+        LinearLayout.LayoutParams a = (LinearLayout.LayoutParams) clockSide.getLayoutParams();
+        LinearLayout.LayoutParams b = (LinearLayout.LayoutParams) music.root.getLayoutParams();
+        a.weight = left;
+        b.weight = 1f - left;
+        clockSide.setLayoutParams(a);
+        music.root.setLayoutParams(b);
+    }
+
     /** The distance reading (when on) in the top left corner, the clock in the room below it. */
     private View buildClockColumn() {
         LinearLayout col = new LinearLayout(this);
@@ -575,7 +643,7 @@ public class Home extends Activity implements MediaListener.Listener, Apps.Liste
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.BOTTOM);
-        TextClock time = new FitClock(this, 200, android.text.format.DateFormat.is24HourFormat(this) ? 0 : 56); // 56dp: AM/PM label (~36dp) plus its 10dp margin and a little air
+        FitClock time = new FitClock(this, 200, android.text.format.DateFormat.is24HourFormat(this) ? 0 : 56); // 56dp: AM/PM label (~36dp) plus its 10dp margin and a little air
         time.setFormat12Hour("h:mm");
         time.setFormat24Hour("HH:mm");
         time.setTextColor(Ui.TEXT);
@@ -596,7 +664,7 @@ public class Home extends Activity implements MediaListener.Listener, Apps.Liste
         apl.leftMargin = Ui.dp(10);
         apl.bottomMargin = Ui.dp(22);
         row.addView(ampm, apl);
-        col.addView(row);
+        col.addView(row, Ui.lp(-2, -2)); // wraps, so the column's gravity can place it
 
         TextClock date = new FitClock(this, 28, 12, null, 0); // shrinks rather than cut "Wednesday, 24 September"
         date.setFormat12Hour("EEEE, d MMMM");
@@ -608,7 +676,66 @@ public class Home extends Activity implements MediaListener.Listener, Apps.Liste
         dlp.topMargin = Ui.dp(10);
         dlp.leftMargin = Ui.dp(6);
         col.addView(date, dlp);
+        clockCol = col;
+        clockTime = time;
+        clockAmPm = ampm;
+        applyClock();
         return col;
+    }
+
+    // ---- Clock position and size (Tools > Clock position) --------------------------------------
+
+    private static final String[] CLOCK_POS = {"Top left", "Top center", "Top right",
+            "Middle left", "Middle center", "Middle right", "Bottom left", "Bottom center", "Bottom right"};
+    private static final int CLOCK_POS_DEFAULT = 3; // middle left
+    private static final String[] CLOCK_SIZE = {"Large", "Medium", "Small"};
+    private static final float[] CLOCK_SCALE = {1f, 0.72f, 0.5f};
+
+    private int clockPos() { return Math.max(0, Math.min(CLOCK_POS.length - 1, prefs.getInt("clock_pos", CLOCK_POS_DEFAULT))); }
+
+    private int clockSize() { return Math.max(0, Math.min(CLOCK_SIZE.length - 1, prefs.getInt("clock_size", 0))); }
+
+    private void applyClock() {
+        int pos = clockPos();
+        float scale = CLOCK_SCALE[clockSize()];
+        int[] v = {Gravity.TOP, Gravity.CENTER_VERTICAL, Gravity.BOTTOM};
+        int[] h = {Gravity.LEFT, Gravity.CENTER_HORIZONTAL, Gravity.RIGHT};
+        clockCol.setGravity(v[pos / 3] | h[pos % 3]);
+        clockTime.setScale(scale);
+        clockAmPm.setTextSize(TypedValue.COMPLEX_UNIT_DIP, Math.max(20, 30 * scale));
+        LinearLayout.LayoutParams apl = (LinearLayout.LayoutParams) clockAmPm.getLayoutParams();
+        apl.bottomMargin = Ui.dp(22 * scale); // keeps AM/PM on the digits' baseline
+        clockAmPm.setLayoutParams(apl);
+    }
+
+    private void clockMenu() {
+        final int n = CLOCK_POS.length;
+        String[] items = new String[n + 2];
+        for (int i = 0; i < n; i++) items[i] = (i == clockPos() ? "\u2713 " : "") + CLOCK_POS[i];
+        items[n] = "Size: " + CLOCK_SIZE[clockSize()];
+        items[n + 1] = "Close";
+        dialog = BigMenu.show(this, "Clock position", null, items, idx -> {
+            if (idx < n) {
+                prefs.edit().putInt("clock_pos", idx).apply();
+                applyClock();
+                hideDrawer(true); // show the result
+            } else if (idx == n) {
+                clockSizeMenu();
+            }
+        });
+    }
+
+    private void clockSizeMenu() {
+        final int n = CLOCK_SIZE.length;
+        String[] items = new String[n + 1];
+        for (int i = 0; i < n; i++) items[i] = (i == clockSize() ? "\u2713 " : "") + CLOCK_SIZE[i];
+        items[n] = "Close";
+        dialog = BigMenu.show(this, "Clock size", null, items, idx -> {
+            if (idx >= n) return;
+            prefs.edit().putInt("clock_size", idx).apply();
+            applyClock();
+            hideDrawer(true); // show the result
+        });
     }
 
     /**
@@ -618,6 +745,7 @@ public class Home extends Activity implements MediaListener.Listener, Apps.Liste
     static final class FitClock extends TextClock {
         private final float max, reserve, heightShare;
         private final String probeText;
+        private float scale = 1f;
         private final Paint probe = new Paint(Paint.ANTI_ALIAS_FLAG);
 
         FitClock(Context c, float maxDp, float reserveDp) { this(c, maxDp, reserveDp, "88:88", 0.62f); } // widest digits: 10:xx and 20:xx must fit too
@@ -630,6 +758,9 @@ public class Home extends Activity implements MediaListener.Listener, Apps.Liste
             this.heightShare = heightShare;
             setTextSize(TypedValue.COMPLEX_UNIT_PX, max);
         }
+
+        /** Shrinks the fitted size by this factor (1 = as large as fits). */
+        void setScale(float s) { scale = s; requestLayout(); }
 
         @Override protected void onMeasure(int w, int h) {
             int avail = MeasureSpec.getSize(w);
@@ -648,6 +779,7 @@ public class Home extends Activity implements MediaListener.Listener, Apps.Liste
             if (heightShare > 0 && MeasureSpec.getMode(h) != MeasureSpec.UNSPECIFIED && hAvail > 0) {
                 size = Math.min(size, hAvail * heightShare / 1.18f); // ~1.18 = line height / font size
             }
+            size *= scale;
             if (Math.abs(size - getTextSize()) > 0.5f) setTextSize(TypedValue.COMPLEX_UNIT_PX, size);
             super.onMeasure(w, h);
         }
@@ -797,32 +929,77 @@ public class Home extends Activity implements MediaListener.Listener, Apps.Liste
     private void launch(Apps.App a) {
         Intent i = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setComponent(a.cn)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+        String pkg = a.cn.getPackageName();
+        Bundle window = null;
+        if (onCard(pkg)) {
+            window = cardWindow();
+        } else if (canWindow() && prefs.contains("card:" + pkg)) {
+            // It was in the small window before, and Android would reopen it there.
+            window = android.app.ActivityOptions.makeBasic().toBundle();
+            window.putInt("android.activity.windowingMode", 1); // WINDOWING_MODE_FULLSCREEN
+        }
         try {
-            startActivity(i);
+            startActivity(i, window);
         } catch (RuntimeException e) {
+            if (window != null) { // the unit refused the small window: open it normally
+                try { startActivity(i); return; } catch (RuntimeException ignored) { }
+            }
             Toast.makeText(this, "Can't open " + a.label, Toast.LENGTH_SHORT).show();
         }
     }
 
+    // ---- Apps that open in a window over the music card -----------------------------------------
+
+    /** Needs Android's freeform windows (a global setting, read at boot) and a wide screen. */
+    private boolean canWindow() {
+        return clockSide != null && Settings.Global.getInt(getContentResolver(), "enable_freeform_support", 0) == 1;
+    }
+
+    /** YouTube does by default; any app can be switched from its long-press menu. */
+    private boolean onCard(String pkg) {
+        return canWindow() && prefs.getBoolean("card:" + pkg, pkg.equals("com.google.android.youtube"));
+    }
+
+    private Bundle cardWindow() {
+        View card = music.root;
+        if (card.getWidth() == 0) return null;
+        int[] at = new int[2];
+        card.getLocationOnScreen(at);
+        Bundle b = android.app.ActivityOptions.makeBasic()
+                .setLaunchBounds(new android.graphics.Rect(at[0], at[1], at[0] + card.getWidth(), at[1] + card.getHeight()))
+                .toBundle();
+        b.putInt("android.activity.windowingMode", 5); // WINDOWING_MODE_FREEFORM; no public setter in API 28
+        return b;
+    }
+
     private void appMenu(final Apps.App a) {
         final boolean pinned = apps.isPinned(a);
-        dialog = BigMenu.show(this, a.label, null,
-                new String[]{pinned ? "Remove from home" : "Add to home", "App info", "Uninstall", "Cancel"}, idx -> {
-                    if (idx == 0) {
-                        if (!apps.togglePin(a)) Toast.makeText(this, "Home dock is full (6)", Toast.LENGTH_SHORT).show();
-                        buildDock();
-                    } else if (idx == 1) {
-                        appInfo(this, a.cn.getPackageName());
-                    } else if (idx == 2) {
-                        uninstall(this, a.cn.getPackageName());
-                    }
-                });
+        final String pkg = a.cn.getPackageName();
+        final boolean can = canWindow(), on = onCard(pkg);
+        String pin = pinned ? "Remove from home" : "Add to home";
+        String[] items = can
+                ? new String[]{pin, "App info", "Uninstall", on ? "Open full screen" : "Open on music card", "Cancel"}
+                : new String[]{pin, "App info", "Uninstall", "Cancel"};
+        dialog = BigMenu.show(this, a.label, null, items, idx -> {
+            if (idx == 0) {
+                if (!apps.togglePin(a)) Toast.makeText(this, "Home dock is full (6)", Toast.LENGTH_SHORT).show();
+                buildDock();
+            } else if (idx == 1) {
+                appInfo(this, pkg);
+            } else if (idx == 2) {
+                uninstall(this, pkg);
+            } else if (can && idx == 3) {
+                prefs.edit().putBoolean("card:" + pkg, !on).apply(); // remembered for next time too
+                launch(a);
+            }
+        });
     }
 
     private void toolsMenu() {
         dialog = BigMenu.show(this, "Tools", null, new String[]{"Change background", "Remove background",
                 "Check for updates", "Activity", "Firewall",
-                "Debloat", PcLink.running() ? "PC link (on)" : "PC link", "Night screen", "VLC ready", "Setup", "Distance", "Cancel"}, idx -> {
+                "Debloat", PcLink.running() ? "PC link (on)" : "PC link", "Night screen", "VLC ready", "Setup", "Distance",
+                "Clock position", "Half-black photo", "Cancel"}, idx -> {
             if (idx == 0) pickBackground();
             else if (idx == 1) removeBackground();
             else if (idx == 2) checkUpdates();
@@ -837,6 +1014,8 @@ public class Home extends Activity implements MediaListener.Listener, Apps.Liste
             else if (idx == 8) spotifyMenu();
             else if (idx == 9) startActivity(new Intent(this, Setup.class));
             else if (idx == 10) distanceMenu();
+            else if (idx == 11) clockMenu();
+            else if (idx == 12) pickImage(REQ_PICK_HALF);
         });
     }
 
