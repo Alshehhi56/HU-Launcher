@@ -57,17 +57,9 @@ final class Player {
         return ((AudioManager) c.getSystemService(Context.AUDIO_SERVICE)).isMusicActive();
     }
 
-    /** Opens the player app; for Spotify, then taps its mini-player to reach Now Playing. */
+    /** Opens the player app (VLC): its now-playing screen if the session offers one, else just launches it. */
     static void open(Context c) {
         MediaController mc = MediaListener.controller(c);
-        String pkg = mc == null ? MediaListener.SPOTIFY : mc.getPackageName();
-        if (MediaListener.SPOTIFY.equals(pkg)) {
-            // Spotify ignores its old "player.SHOW" action and its session/notification intents
-            // open Home (checked on the unit), so open it normally and tap the mini-player.
-            MediaMetadata md = mc == null ? null : mc.getMetadata();
-            String title = md == null ? null : md.getString(MediaMetadata.METADATA_KEY_TITLE);
-            if (launch(c, MediaListener.SPOTIFY)) { AutoClicker.openNowPlaying(MediaListener.SPOTIFY, title); return; }
-        }
         if (mc != null) {
             PendingIntent pi = mc.getSessionActivity();
             if (pi != null) {

@@ -76,7 +76,7 @@ public class Network extends Activity {
         page.addView(header, Ui.lp(-1, Ui.dp(84)));
 
         TextView hint = Ui.text(this, 16, Ui.TEXT_2, Ui.REGULAR);
-        hint.setText("Only system parts are allowed at first. Tap the apps you use (Spotify, Maps…) to allow them. "
+        hint.setText("Only system parts are allowed at first. Tap the apps you use (VLC, Maps…) to allow them. "
                 + "Allowed apps get internet; everything else, including new apps, is cut off.");
         LinearLayout.LayoutParams hl = Ui.lp(-1, -2);
         hl.topMargin = Ui.dp(6);
@@ -191,7 +191,7 @@ public class Network extends Activity {
                 "In VPN settings, tap the gear next to \"HU Launcher firewall\" and turn ON \"Always-on VPN\". "
                         + "Android then restarts the firewall at boot or if it gets killed, so blocked apps never slip through.\n\n"
                         + "Then turn ON \"Block connections without VPN\" too: blocked apps then stay offline even while the firewall restarts, "
-                        + "and the apps you allowed (Spotify, Maps...) still get internet through the firewall.\n\n"
+                        + "and the apps you allowed (VLC, Maps...) still get internet through the firewall.\n\n"
                         + "To switch the firewall off later, turn \"Block connections without VPN\" OFF first.",
                 new String[]{"Open VPN settings", "Later"}, idx -> {
                     if (idx != 0) return;

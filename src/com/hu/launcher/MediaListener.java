@@ -15,11 +15,12 @@ import java.util.List;
 
 /**
  * Notification access is what lets us see other apps' media sessions. This service tracks the
- * session worth showing (whatever is playing; otherwise Spotify; otherwise the newest) and pokes
- * the home screen when it changes. Notifications themselves are never read.
+ * session worth showing (whatever is playing; otherwise the default player; otherwise the newest)
+ * and pokes the home screen when it changes. Notifications themselves are never read.
  */
 public class MediaListener extends NotificationListenerService {
-    static final String SPOTIFY = "com.spotify.music";
+    /** The default media player. Kept the name SPOTIFY for history; this build points it at VLC. */
+    static final String SPOTIFY = "org.videolan.vlc";
 
     interface Listener { void onMediaChanged(); }
 

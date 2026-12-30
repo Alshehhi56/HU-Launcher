@@ -191,7 +191,7 @@ final class MusicCard {
             title.setText("Play / pause / skip work now");
             artist.setText("Tap here to show song & art");
         } else if (mc == null || t == null) {
-            source.setText("SPOTIFY");
+            source.setText("VLC");
             title.setText("Nothing playing");
             artist.setText("Tap play to resume");
         } else {

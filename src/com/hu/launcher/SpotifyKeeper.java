@@ -59,7 +59,7 @@ final class SpotifyKeeper {
             retry();
         }
         @Override public void onNullBinding(ComponentName n) {
-            state = "Spotify refused the connection";
+            state = "VLC refused the connection";
             unbind();
             retry();
         }
@@ -83,14 +83,14 @@ final class SpotifyKeeper {
     private static void bind() {
         if (bound || app == null) return;
         ComponentName svc = mediaService(app);
-        if (svc == null) { state = "Spotify isn't installed"; retryLater(10 * 60_000L); return; }
+        if (svc == null) { state = "VLC isn't installed"; retryLater(10 * 60_000L); return; }
         try {
             bound = app.bindService(new Intent("android.media.browse.MediaBrowserService").setComponent(svc),
                     CONN, Context.BIND_AUTO_CREATE);
         } catch (RuntimeException e) {
             bound = false;
         }
-        if (!bound) { state = "Spotify is disabled or blocked"; retry(); }
+        if (!bound) { state = "VLC is disabled or blocked"; retry(); }
         else if (!"running".equals(state)) state = "starting";
     }
 

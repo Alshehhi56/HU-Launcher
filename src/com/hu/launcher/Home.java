@@ -455,15 +455,16 @@ public class Home extends Activity implements MediaListener.Listener, Apps.Liste
         if (pick.resolveActivity(getPackageManager()) != null) {
             startActivityForResult(Intent.createChooser(pick, "Pick a background"), REQ_PICK_BG);
         } else {
-            startActivityForResult(new Intent(this, Files.class).putExtra("pickType", "image/*"), REQ_PICK_BG);
+            startActivityForResult(new Intent(this, Files.class).putExtra("pick", true), REQ_PICK_BG);
         }
     }
 
     @Override protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
-        if (req == REQ_PICK_BG && res == RESULT_OK && data != null && data.getData() != null) {
-            applyBackground(data.getData());
-        }
+        if (req != REQ_PICK_BG || res != RESULT_OK || data == null) return;
+        String path = data.getStringExtra("path");            // from the app's own Files screen
+        if (path != null) applyBackground(Uri.fromFile(new File(path)));
+        else if (data.getData() != null) applyBackground(data.getData());   // from the system picker
     }
 
     @Override public void onAppsChanged() {
@@ -821,7 +822,7 @@ public class Home extends Activity implements MediaListener.Listener, Apps.Liste
     private void toolsMenu() {
         dialog = BigMenu.show(this, "Tools", null, new String[]{"Change background", "Remove background",
                 "Check for updates", "Activity", "Firewall",
-                "Debloat", PcLink.running() ? "PC link (on)" : "PC link", "Night screen", "Spotify ready", "Setup", "Distance", "Cancel"}, idx -> {
+                "Debloat", PcLink.running() ? "PC link (on)" : "PC link", "Night screen", "VLC ready", "Setup", "Distance", "Cancel"}, idx -> {
             if (idx == 0) pickBackground();
             else if (idx == 1) removeBackground();
             else if (idx == 2) checkUpdates();
@@ -841,16 +842,16 @@ public class Home extends Activity implements MediaListener.Listener, Apps.Liste
 
     private void spotifyMenu() {
         final boolean on = SpotifyKeeper.enabled(this);
-        String msg = "Keeps Spotify loaded in the background so it starts playing instantly and isn't closed when "
-                + "memory runs low. If it gets closed anyway, Android restarts it. No extra CPU use; Spotify keeps "
-                + "its usual memory (about 150-250 MB) all the time."
-                + (SpotifyKeeper.mediaService(this) == null ? "\n\nSpotify isn't installed (or is disabled)."
+        String msg = "Keeps VLC loaded in the background so it starts playing instantly and isn't closed when "
+                + "memory runs low. If it gets closed anyway, Android restarts it. No extra CPU use; VLC keeps "
+                + "its usual memory all the time."
+                + (SpotifyKeeper.mediaService(this) == null ? "\n\nVLC isn't installed (or is disabled)."
                         : on ? "\n\nNow: " + SpotifyKeeper.state() : "");
-        dialog = BigMenu.show(this, "Keep Spotify ready", msg,
+        dialog = BigMenu.show(this, "Keep VLC ready", msg,
                 new String[]{on ? "Turn off" : "Turn on", "Close"}, idx -> {
                     if (idx != 0) return;
                     SpotifyKeeper.setEnabled(this, !on);
-                    Toast.makeText(this, on ? "Spotify is no longer kept ready" : "Keeping Spotify ready", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this, on ? "VLC is no longer kept ready" : "Keeping VLC ready", Toast.LENGTH_SHORT).show();
                 });
     }
 

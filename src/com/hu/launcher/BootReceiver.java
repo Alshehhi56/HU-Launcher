@@ -4,7 +4,7 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 
-/** After a reboot: brings back the firewall, distance counter and "Keep Spotify ready", if on. */
+/** After a reboot: brings back the firewall, distance counter and "Keep VLC ready", if on. */
 public class BootReceiver extends BroadcastReceiver {
     @Override public void onReceive(Context c, Intent i) {
         if (!Intent.ACTION_BOOT_COMPLETED.equals(i.getAction())) return;

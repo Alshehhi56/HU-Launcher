@@ -25,7 +25,7 @@ final class Ui {
     static final int TEXT = 0xFFFFFFFF;
     static final int TEXT_2 = 0xB3FFFFFF;
     static final int TEXT_3 = 0x80FFFFFF;
-    static final int SPOTIFY = 0xFF1DB954;
+    static final int SPOTIFY = 0xFFF48B00; // default accent: VLC orange (name kept for history)
     static final int RED = 0xFFFF5A5F;
     static final int AMBER = 0xFFFFB443;
 
