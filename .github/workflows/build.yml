@@ -1,0 +1,54 @@
+name: Build HU Launcher APK
+
+# Builds HULauncher.apk on a Windows runner (JDK 21 + Android SDK) by running
+# the repo's build.ps1, then uploads the APK as a downloadable artifact.
+# Runs on every push and can also be started by hand from the Actions tab.
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android build tools
+        shell: bash
+        run: |
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+
+      - name: Restore signing keystore (reused for every build)
+        shell: powershell
+        env:
+          SIGNING_KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
+        run: |
+          if ($env:SIGNING_KEYSTORE_B64) {
+            [IO.File]::WriteAllBytes("signing.keystore", [Convert]::FromBase64String($env:SIGNING_KEYSTORE_B64))
+            Write-Host "Restored signing.keystore from the repo secret."
+          } else {
+            Write-Host "No SIGNING_KEYSTORE_B64 secret set; build.ps1 will generate a throwaway dev key."
+          }
+
+      - name: Build the APK
+        shell: powershell
+        run: .\build.ps1
+
+      - name: Upload HULauncher.apk
+        uses: actions/upload-artifact@v4
+        with:
+          name: HULauncher
+          path: HULauncher.apk
+          if-no-files-found: error
