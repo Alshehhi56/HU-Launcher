@@ -12,6 +12,7 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.pm.ResolveInfo;
 import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Paint;
 import android.util.TypedValue;
 import android.graphics.drawable.ColorDrawable;
@@ -40,6 +41,9 @@ import android.widget.TextClock;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
 import java.util.List;
 
 /** Home screen: giant clock, music card, a dock of pinned apps, and the full-screen app drawer. */
@@ -60,6 +64,7 @@ public class Home extends Activity implements MediaListener.Listener, Apps.Liste
     private int accent = Ui.SPOTIFY;
     private NightScreen night;
     private View page, scrim;
+    private boolean hasCustomBg;
     private boolean resumed;
     private long lastTouchAt;
     private static final long DRAWER_IDLE_MS = 20_000;
@@ -372,11 +377,92 @@ public class Home extends Activity implements MediaListener.Listener, Apps.Liste
     @Override public void onArtChanged(Bitmap blurred, int accent) {
         this.accent = accent;
         allAppsBtn.setBackground(Ui.button(accent, 28));
+        if (hasCustomBg) return;   // custom photo stays put; only the accent follows the music
         if (blurred == null) {
             backdrop.animate().alpha(0f).setDuration(300).start();
         } else {
             backdrop.setImageBitmap(blurred);
             backdrop.animate().alpha(1f).setDuration(300).start();
+        }
+    }
+
+    // ---- Custom background photo ----------------------------------------------------------------
+
+    static final int REQ_PICK_BG = 7001;
+
+    private File bgFile() { return new File(getFilesDir(), "background.jpg"); }
+
+    /** Shows the user's photo as a sharp, always-on backdrop when set; otherwise the music-art behaviour. */
+    private void refreshBackground() {
+        File f = bgFile();
+        android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+        Bitmap bm = f.exists() ? decodeScaled(f.getPath(), dm.widthPixels, dm.heightPixels) : null;
+        if (bm != null) {
+            hasCustomBg = true;
+            backdrop.setImageBitmap(bm);
+            backdrop.setAlpha(1f);
+            // Lighter scrim so the photo reads clearly while the clock text stays legible.
+            scrim.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[]{0x40000000, 0x8C000000}));
+        } else {
+            hasCustomBg = false;
+            backdrop.setImageDrawable(null);
+            backdrop.setAlpha(0f);
+            scrim.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[]{0x99000000, 0xD9000000}));
+        }
+    }
+
+    /** Decodes a file downsampled to about the screen size, to fill it sharply without wasting memory. */
+    private static Bitmap decodeScaled(String path, int reqW, int reqH) {
+        try {
+            BitmapFactory.Options o = new BitmapFactory.Options();
+            o.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(path, o);
+            int s = 1;
+            while (reqW > 0 && reqH > 0 && (o.outWidth / (s * 2)) >= reqW && (o.outHeight / (s * 2)) >= reqH) s *= 2;
+            BitmapFactory.Options d = new BitmapFactory.Options();
+            d.inSampleSize = s;
+            return BitmapFactory.decodeFile(path, d);
+        } catch (Throwable t) { return null; }
+    }
+
+    /** Copies the picked image into the app's own storage and applies it immediately. */
+    private void applyBackground(Uri src) {
+        try (InputStream in = getContentResolver().openInputStream(src);
+             FileOutputStream out = new FileOutputStream(bgFile())) {
+            byte[] buf = new byte[65536];
+            int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            out.flush();
+            refreshBackground();
+            Toast.makeText(this, "Background set", Toast.LENGTH_SHORT).show();
+        } catch (Exception e) {
+            Toast.makeText(this, "Couldn't set that image", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void removeBackground() {
+        File f = bgFile();
+        if (f.exists()) f.delete();
+        refreshBackground();
+        Toast.makeText(this, "Background removed", Toast.LENGTH_SHORT).show();
+    }
+
+    /** Opens the system image picker, or the app's own Files screen if the unit has none. */
+    private void pickBackground() {
+        Intent pick = new Intent(Intent.ACTION_GET_CONTENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE);
+        if (pick.resolveActivity(getPackageManager()) != null) {
+            startActivityForResult(Intent.createChooser(pick, "Pick a background"), REQ_PICK_BG);
+        } else {
+            startActivityForResult(new Intent(this, Files.class).putExtra("pickType", "image/*"), REQ_PICK_BG);
+        }
+    }
+
+    @Override protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req == REQ_PICK_BG && res == RESULT_OK && data != null && data.getData() != null) {
+            applyBackground(data.getData());
         }
     }
 
@@ -400,6 +486,7 @@ public class Home extends Activity implements MediaListener.Listener, Apps.Liste
         scrim.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
                 new int[]{0x99000000, 0xD9000000}));
         root.addView(scrim, new FrameLayout.LayoutParams(-1, -1));
+        refreshBackground();   // if a custom photo is set, show it now: sharp and always on
 
         // Sizes follow the screen: head units range from 800×480 to 1920×720 and portrait 10".
         android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
@@ -721,7 +808,7 @@ public class Home extends Activity implements MediaListener.Listener, Apps.Liste
         dialog = BigMenu.show(this, a.label, null,
                 new String[]{pinned ? "Remove from home" : "Add to home", "App info", "Uninstall", "Cancel"}, idx -> {
                     if (idx == 0) {
-                        if (!apps.togglePin(a)) Toast.makeText(this, "Home dock is full (5)", Toast.LENGTH_SHORT).show();
+                        if (!apps.togglePin(a)) Toast.makeText(this, "Home dock is full (6)", Toast.LENGTH_SHORT).show();
                         buildDock();
                     } else if (idx == 1) {
                         appInfo(this, a.cn.getPackageName());
@@ -732,20 +819,23 @@ public class Home extends Activity implements MediaListener.Listener, Apps.Liste
     }
 
     private void toolsMenu() {
-        dialog = BigMenu.show(this, "Tools", null, new String[]{"Check for updates", "Activity", "Firewall",
+        dialog = BigMenu.show(this, "Tools", null, new String[]{"Change background", "Remove background",
+                "Check for updates", "Activity", "Firewall",
                 "Debloat", PcLink.running() ? "PC link (on)" : "PC link", "Night screen", "Spotify ready", "Setup", "Distance", "Cancel"}, idx -> {
-            if (idx == 0) checkUpdates();
-            else if (idx == 1) startActivity(new Intent(this, Monitor.class));
-            else if (idx == 2) startActivity(new Intent(this, Network.class));
-            else if (idx == 3) startActivity(new Intent(this, Debloat.class));
-            else if (idx == 4) {
+            if (idx == 0) pickBackground();
+            else if (idx == 1) removeBackground();
+            else if (idx == 2) checkUpdates();
+            else if (idx == 3) startActivity(new Intent(this, Monitor.class));
+            else if (idx == 4) startActivity(new Intent(this, Network.class));
+            else if (idx == 5) startActivity(new Intent(this, Debloat.class));
+            else if (idx == 6) {
                 if (!PcLink.running()) PcLink.start(this);
                 handler.postDelayed(this::pcLinkDialog, 400);
             }
-            else if (idx == 5) startActivity(new Intent(this, NightSettings.class));
-            else if (idx == 6) spotifyMenu();
-            else if (idx == 7) startActivity(new Intent(this, Setup.class));
-            else if (idx == 8) distanceMenu();
+            else if (idx == 7) startActivity(new Intent(this, NightSettings.class));
+            else if (idx == 8) spotifyMenu();
+            else if (idx == 9) startActivity(new Intent(this, Setup.class));
+            else if (idx == 10) distanceMenu();
         });
     }
 

@@ -98,9 +98,11 @@ public class Files extends Activity {
     private TextView busyText;
     private volatile boolean cancelled;
     private boolean working;
+    private boolean pickMode;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
+        pickMode = getIntent() != null && getIntent().getBooleanExtra("pick", false);
         Ui.init(this);
         prefs = getSharedPreferences("files", MODE_PRIVATE);
         setContentView(build());
@@ -379,6 +381,11 @@ public class Files extends Activity {
     // ---- Actions -----------------------------------------------------------------------------
 
     private void open(Item it) {
+        if (pickMode && !it.dir) {
+            setResult(RESULT_OK, new Intent().putExtra("path", it.f.getAbsolutePath()));
+            finish();
+            return;
+        }
         switch (it.kind) {
             case DIR: load(it.f, true); break;
             case APK: install(it.f); break;

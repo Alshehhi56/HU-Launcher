@@ -37,7 +37,7 @@ final class Apps {
     interface Listener { void onAppsChanged(); }
 
     static final ExecutorService BG = Executors.newSingleThreadExecutor();
-    private static final int MAX_PINS = 5;
+    private static final int MAX_PINS = 6;
 
     private final Context ctx;
     private final Handler main = new Handler(Looper.getMainLooper());
